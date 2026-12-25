@@ -46,7 +46,6 @@ typedef struct user_struct
   struct friend_node_struct *friends;
   struct brand_node_struct *brands;
   bool visited;
-    struct friend_node_struct* userList;
 } User;
 
 typedef struct friend_node_struct
@@ -204,7 +203,7 @@ FriendNode *delete_from_friend_list(FriendNode *head, User *node)
   }
 
   FriendNode *cur;
-  for (cur = head; cur->next->user != node; cur = cur->next)
+  for (cur = head; strcmp(cur->next->user->name, node->name) != 0; cur = cur->next)
     ;
 
   FriendNode *temp = cur->next;
@@ -320,6 +319,11 @@ void populate_brand_matrix(char *file_name)
   // Read the file
   char buff[MAX_STR_LEN];
   FILE *f = fopen(file_name, "r");
+  if (f == NULL)
+  {
+    printf("Could not open %s\n", file_name);
+    return;
+  }
   fscanf(f, "%s", buff);
   char *line = buff;
   // Load up the brand_names matrix
@@ -332,6 +336,7 @@ void populate_brand_matrix(char *file_name)
     }
     int index = strchr(line, ',') - line;
     strncpy(brand_names[i], line, index);
+    brand_names[i][index] = '\0';
     line = strchr(line, ',') + sizeof(char);
   }
   // Load up the brand_adjacency_matrix
@@ -352,430 +357,325 @@ void populate_brand_matrix(char *file_name)
       brand_adjacency_matrix[x][y] = value;
     }
   }
+  fclose(f);
 }
 
-FriendNode *search_friend_list(FriendNode *head, User *node) {
-    {
-      for (FriendNode *cur = head; cur != NULL; cur = cur->next)
-      {
-        if (strcmp(cur->user->name, node->name) == 0)
-        {
-          return cur;
-        }
-      }
-      return NULL;
-    }
+static bool is_registered(User *user)
+{
+  return user != NULL && user->name[0] != '\0' && in_friend_list(allUsers, user);
+}
+
+static bool are_friends(User *a, User *b)
+{
+  return in_friend_list(a->friends, b);
 }
 
 /**
- * TODO: Complete this function
- * Creates and returns a user.
+ * Creates a user and adds them to the network. Returns NULL if the name is
+ * empty, too long or already taken.
  */
 User *create_user(char *name)
 {
-        User *temp = (User *) calloc(1, sizeof(User));
-        strcpy(temp ->name, name);
-        temp -> friends = NULL;
-        temp -> brands = NULL;
-        temp -> visited = false;
-        if (strcmp(name, "") == 0){
-            free(temp);
-            return NULL;
-        }
-        if (name == NULL){
-            return NULL;
-        }
-        if (in_friend_list(allUsers, temp) == false)
-            {
-                allUsers = insert_into_friend_list(allUsers, temp);
-                return temp;
-            }
-        
-        free(temp);
-      return NULL;
-    }
+  if (name == NULL || name[0] == '\0' || strlen(name) >= MAX_STR_LEN)
+    return NULL;
+
+  User *user = calloc(1, sizeof(User));
+  strcpy(user->name, name);
+  if (in_friend_list(allUsers, user))
+  {
+    free(user);
+    return NULL;
+  }
+  allUsers = insert_into_friend_list(allUsers, user);
+  return user;
+}
 
 /**
- * TODO: Complete this function
- * Deletes a given user.
+ * Deletes a user along with their friendships. Returns 0, or -1 if the user
+ * is not in the network.
  */
 int delete_user(User *user)
 {
-    if(strcmp(user->name, "") == 0 || user == NULL){
-        return -1;
-      }
-    if (in_friend_list(allUsers, user))
-    {
-        FriendNode *ji = allUsers;
-        while(ji != NULL){
-            if(in_friend_list( ji -> user -> friends,user)){
-                ji -> user -> friends = delete_from_friend_list(ji-> user -> friends, user);
-            }
-            ji = ji -> next;
-        }
-        
-        allUsers = delete_from_friend_list(allUsers, user);
-        free(user);
-        return 0;
-    }
+  if (!is_registered(user))
     return -1;
+
+  while (user->friends != NULL)
+  {
+    User *friend = user->friends->user;
+    friend->friends = delete_from_friend_list(friend->friends, user);
+    user->friends = delete_from_friend_list(user->friends, friend);
+  }
+  while (user->brands != NULL)
+    user->brands = delete_from_brand_list(user->brands, user->brands->brand_name);
+
+  allUsers = delete_from_friend_list(allUsers, user);
+  free(user);
+  return 0;
 }
 
-
 /**
- * TODO: Complete this function
- * Create a friendship between user and friend.
+ * Makes two users friends. Returns 0, or -1 if they are the same user, not in
+ * the network or already friends.
  */
 int add_friend(User *user, User *friend)
 {
-    //empty string
-    if(strcmp(user->name, "") == 0 || strcmp(friend->name, "") == 0){
-        return -1;
-      }
-    // same user
-    if(strcmp(user->name, friend->name) == 0){
-        return -1;
-      }
-    // if users exists in gaffit
-    if(in_friend_list(allUsers, user) == false || in_friend_list(allUsers, friend) == false){
-      return -1;
-    }
-    // if friendship already exists
-    if(in_friend_list(user->friends, friend) || in_friend_list(friend->friends, user)){
-       return -1;
-     }
-    if (user != NULL && friend != NULL){
-            user -> friends = insert_into_friend_list(user -> friends, friend);
-            friend -> friends = insert_into_friend_list(friend -> friends, user);
-            return 0;
-    }
+  if (!is_registered(user) || !is_registered(friend) || user == friend)
     return -1;
+  if (are_friends(user, friend))
+    return -1;
+
+  user->friends = insert_into_friend_list(user->friends, friend);
+  friend->friends = insert_into_friend_list(friend->friends, user);
+  return 0;
 }
 
 /**
- * TODO: Complete this function
- * Removes a friendship between user and friend.
+ * Ends a friendship. Returns 0, or -1 if the two users are not friends.
  */
 int remove_friend(User *user, User *friend)
 {
-    //empty string
-    if(strcmp(user->name, "") == 0 || strcmp(friend->name, "") == 0){
-        return -1;
-      }
-    // same user
-    if(strcmp(user->name, friend->name) == 0 || user == friend){
-        return -1;
-      }
-    // if users exists in gaffit
-    if(in_friend_list(allUsers, user) == false || in_friend_list(allUsers, friend) == false){
-      return -1;
-    }
-    // if friendship doesn't exists
-    if(!in_friend_list(user->friends, friend) || !in_friend_list(friend->friends, user)){
-       return -1;
-     }
-    if (user != NULL && friend != NULL){
-        if (in_friend_list(user -> friends, friend) == true){
-            user -> friends = delete_from_friend_list(user -> friends, friend);
-            friend -> friends = delete_from_friend_list(friend -> friends, user);
-            return 0;
-        }
-    }
+  if (!is_registered(user) || !is_registered(friend) || !are_friends(user, friend))
     return -1;
+
+  user->friends = delete_from_friend_list(user->friends, friend);
+  friend->friends = delete_from_friend_list(friend->friends, user);
+  return 0;
 }
 
 /**
- * TODO: Complete this function
- * Creates a follow relationship, the user follows the brand.
+ * Makes a user follow a brand. Returns 0, or -1 if the brand does not exist or
+ * is already followed.
  */
 int follow_brand(User *user, char *brand_name)
-{        if(!in_friend_list(allUsers, user)){
-          return -1;
-        }
-        if(strcmp(user->name, "") == 0){
-            return -1;
-          }
-        int index = get_brand_index(brand_name);
-        if(index == -1){
-          return -1;
-        }
-        if (user != NULL && brand_name != NULL){
-            if(in_brand_list(user -> brands, brand_name) == false){
-                user -> brands = insert_into_brand_list(user -> brands, brand_name);
-                return 0;
-            }
-        }
-      return -1;
-    }
-    
+{
+  if (!is_registered(user) || brand_name == NULL || get_brand_index(brand_name) == -1)
+    return -1;
+  if (in_brand_list(user->brands, brand_name))
+    return -1;
 
+  user->brands = insert_into_brand_list(user->brands, brand_name);
+  return 0;
+}
 
 /**
- * TODO: Complete this function
- * Removes a follow relationship, the user unfollows the brand.
+ * Makes a user unfollow a brand. Returns 0, or -1 if they do not follow it.
  */
 int unfollow_brand(User *user, char *brand_name)
 {
-    if(strcmp(user->name, "") == 0){
-        return -1;
-      }
-    int index = get_brand_index(brand_name);
-    if(index == -1){
-      return -1;
-    }
-    if(!in_friend_list(allUsers, user)){
-        return -1;
-      }
-    if (user != NULL && brand_name != NULL){
-        if(in_brand_list(user -> brands, brand_name)){
-            user -> brands = delete_from_brand_list(user -> brands, brand_name);
-            return 0;
-        }
-    }
-  return -1;
+  if (!is_registered(user) || brand_name == NULL || !in_brand_list(user->brands, brand_name))
+    return -1;
+
+  user->brands = delete_from_brand_list(user->brands, brand_name);
+  return 0;
 }
 
 /**
- * TODO: Complete this function
- * Return the number of mutual friends between two users.
+ * Returns the number of friends two users share.
  */
 int get_mutual_friends(User *a, User *b)
 {
-    if(strcmp(a->name, "") == 0 || strcmp(b -> name, "") == 0 || !in_friend_list(allUsers, a) || !in_friend_list(allUsers, b) || a == NULL || b == NULL || a ==b){
-        return 0;
-      }
-    int counter = 0;
-    FriendNode *ptr = a -> friends;
-    while(ptr != NULL){
-        if(in_friend_list(b -> friends, ptr -> user)){
-            counter++;
-        }
-        ptr = ptr -> next;
-    }
-  return counter;
+  if (!is_registered(a) || !is_registered(b) || a == b)
+    return 0;
+
+  int count = 0;
+  for (FriendNode *cur = a->friends; cur != NULL; cur = cur->next)
+  {
+    if (are_friends(b, cur->user))
+      count++;
+  }
+  return count;
 }
 
+static FriendNode *append_friend_node(FriendNode *tail, User *user)
+{
+  FriendNode *node = calloc(1, sizeof(FriendNode));
+  node->user = user;
+  if (tail != NULL)
+    tail->next = node;
+  return node;
+}
+
+static void free_friend_nodes(FriendNode *head)
+{
+  while (head != NULL)
+  {
+    FriendNode *next = head->next;
+    free(head);
+    head = next;
+  }
+}
 
 /**
- * TODO: Complete this function
- * A degree of connection is the number of steps it takes to get from
- * one user to another. Returns a non-negative integer representing
- * the degrees of connection between two users.
+ * Returns the number of friendships on the shortest path between two users,
+ * or -1 if no path exists. This is a breadth-first search: the queue holds the
+ * users of the current distance followed by those one step further away.
  */
-//void reset_visited(FriendNode *allUsers) {
-//    for (FriendNode *ptr = allUsers; ptr != NULL; ptr = ptr->next) {
-//        ptr->user->visited = false;
-//    }
-//}
-
 int get_degrees_of_connection(User *a, User *b)
 {
-    if (a -> name == b -> name ){
-        return 0;
-    }
-    FriendNode *ptr = allUsers;
-    // making sure that all users(user -> visted) is false
-    while(ptr != NULL){
-      ptr->user->visited = false;
-      ptr = ptr->next;
-    }
-
-    // check my friend list
-    // visit first user himself
-    a->visited = true;
-    int degree = 1;
-
-    FriendNode * ptr_2 =  insert_into_friend_list( NULL, a );
-    FriendNode * new = NULL;
-    do{
-      new = NULL;
-      while( ptr_2 != NULL ) {
-
-        if( in_friend_list( ptr_2->user->friends, b) ) {
-          return degree;
-        }
-        ptr_2->user->visited = true;
-
-        FriendNode * friend_node = ptr_2->user->friends;
-        while( friend_node != NULL ) {
-          if( friend_node->user->visited != true ) {
-            if(!in_friend_list(new,friend_node->user)){
-              new = insert_into_friend_list(new, friend_node->user );
-            }
-          }
-          friend_node = friend_node->next;
-        }
-        ptr_2 = ptr_2->next;
-      }
-      degree++;
-      ptr_2 = new;
-    }while ( new !=NULL );
+  if (!is_registered(a) || !is_registered(b))
     return -1;
+  if (a == b)
+    return 0;
+
+  for (FriendNode *cur = allUsers; cur != NULL; cur = cur->next)
+    cur->user->visited = false;
+  a->visited = true;
+
+  FriendNode *queue = append_friend_node(NULL, a);
+  FriendNode *tail = queue;
+  FriendNode *last_of_level = queue;
+  int degree = 1;
+
+  for (FriendNode *cur = queue; cur != NULL; cur = cur->next)
+  {
+    if (are_friends(cur->user, b))
+    {
+      free_friend_nodes(queue);
+      return degree;
+    }
+    for (FriendNode *friend = cur->user->friends; friend != NULL; friend = friend->next)
+    {
+      if (friend->user->visited)
+        continue;
+      friend->user->visited = true;
+      tail = append_friend_node(tail, friend->user);
+    }
+    if (cur == last_of_level)
+    {
+      last_of_level = tail;
+      degree++;
+    }
+  }
+
+  free_friend_nodes(queue);
+  return -1;
 }
 
+static void set_similar_brands(char *brandNameA, char *brandNameB, int value)
+{
+  int a = get_brand_index(brandNameA);
+  int b = get_brand_index(brandNameB);
+  if (a == -1 || b == -1 || a == b)
+    return;
+
+  brand_adjacency_matrix[a][b] = value;
+  brand_adjacency_matrix[b][a] = value;
+}
 
 /**
- * TODO: Complete this function
  * Marks two brands as similar.
  */
 void connect_similar_brands(char *brandNameA, char *brandNameB)
 {
-    int brand_1 = get_brand_index(brandNameA);
-    int brand_2 = get_brand_index(brandNameB);
-    if (brand_1 != -1 && brand_2 != -1){
-        brand_adjacency_matrix[brand_1][brand_2] = 1;
-        brand_adjacency_matrix[brand_2][brand_1] = 1;
-    }
-  return;
+  set_similar_brands(brandNameA, brandNameB, 1);
 }
 
 /**
- * TODO: Complete this function
  * Marks two brands as not similar.
  */
 void remove_similar_brands(char *brandNameA, char *brandNameB)
 {
-    int brand_1 = get_brand_index(brandNameA);
-    int brand_2 = get_brand_index(brandNameB);
-    if (brand_1 != -1 && brand_2 != -1){
-        brand_adjacency_matrix[brand_1][brand_2] = 0;
-        brand_adjacency_matrix[brand_2][brand_1] = 0;
-    }
-  return;
-}
-/**
- * TODO: Complete this function
- * Returns a suggested friend for the given user.
- */
-int get_mutual_brands(User *a, User *b)
-{
-    int count = 0;
-    BrandNode *ptr = a->brands;
-    
-    while (ptr != NULL) {
-        if (in_brand_list(b->brands, ptr->brand_name) == true) count++;
-        ptr = ptr->next;
-    }
-    
-    return count;
+  set_similar_brands(brandNameA, brandNameB, 0);
 }
 
+static int count_mutual_brands(User *a, User *b)
+{
+  int count = 0;
+  for (BrandNode *cur = a->brands; cur != NULL; cur = cur->next)
+  {
+    if (in_brand_list(b->brands, cur->brand_name))
+      count++;
+  }
+  return count;
+}
+
+/**
+ * Returns the user who shares the most brands with the given user and is not
+ * their friend yet. The name later in the alphabet wins a tie. Returns NULL if
+ * everyone is a friend already.
+ */
 User *get_suggested_friend(User *user)
 {
-    //check for last line in fxn description
-    //special cases
-    //start
-    if (user == NULL){
-        return NULL;
+  if (!is_registered(user))
+    return NULL;
+
+  User *best = NULL;
+  int best_count = 0;
+  for (FriendNode *cur = allUsers; cur != NULL; cur = cur->next)
+  {
+    if (cur->user == user || are_friends(user, cur->user))
+      continue;
+    int count = count_mutual_brands(user, cur->user);
+    // allUsers is sorted by name, so >= lets the later name win a tie.
+    if (best == NULL || count >= best_count)
+    {
+      best = cur->user;
+      best_count = count;
     }
-    if (strcmp(user -> name, "") == 0){
-        return NULL;
-    }
-    if(!in_friend_list(allUsers, user)){
-       return NULL;
-     }
-    //end
-    int common_brands = 0;
-    FriendNode *ptr = allUsers;
-    User* friend = NULL;
-    while(ptr != NULL){
-        if(!in_friend_list(user->friends, ptr->user) && strcmp(ptr->user->name, user->name) != 0){
-            int counter = 0;
-            BrandNode* ptr_2 = ptr->user->brands;
-            while(ptr_2 != NULL){
-                if(in_brand_list(user->brands, ptr_2->brand_name)){
-                          counter++;
-                        }
-                        ptr_2 = ptr_2->next;
-                      }
-            if(friend == NULL){
-                    friend = ptr->user;
-                  }
-            if(counter > common_brands){
-                    common_brands = counter;
-                    friend = ptr->user;
-                  }
-            else if(counter == common_brands){
-                    if(strcmp(ptr->user->name, friend->name) > 0){
-                      friend = ptr->user;
-                    }
-            }
-    }
-        ptr = ptr -> next;
-    }
-  return friend;
+  }
+  return best;
 }
 
 /**
- * TODO: Complete this function
- * Adds n suggested friends for the given user.
- * Returns how many friends were successfully followed.
+ * Befriends up to n suggested users. Returns how many were added.
  */
 int add_suggested_friends(User *user, int n)
 {
-    if (user == NULL || strcmp(user->name, "") == 0 || in_friend_list(allUsers, user) == false || n <= 0) return 0;
-    
-    User *suggested == NULL;
-    int count = 0;
-    
-    for (int i = 0; i < n; i++) {
-        suggested = get_suggested_friend(user);
-        if (suggested != NULL) {
-            user->friends = insert_into_friend_list (user->friends, suggested);
-            count++;
-        }
-    }
-    return count;
+  int added = 0;
+  while (added < n)
+  {
+    User *suggested = get_suggested_friend(user);
+    if (suggested == NULL)
+      break;
+    add_friend(user, suggested);
+    added++;
+  }
+  return added;
 }
 
 /**
- * TODO: Complete this function
- * Follows n suggested brands for the given user.
- * Returns how many brands were successfully followed.
+ * Returns the index of the unfollowed brand that is similar to the most brands
+ * the user follows, or -1. The name later in the alphabet wins a tie.
  */
-
 int get_suggested_brand(User *user)
 {
-    int i, j, count, maxNum = 0, maxIndex = -1;;
-    BrandNode *ptr;
-    
-    for (i = 0; i < MAT_SIZE; i++) {
-        
-       if (in_brand_list(user->brands, brand_names[i]) == false) {
-            
-            ptr = user->brands;
-            count = 0;
-            
-            while (ptr != NULL) {
-                j = get_brand_index(ptr->brand_name);
-                
-                if (brand_adjacency_matrix[i][j] == 1) count++;
-                
-                ptr = ptr->next;
-            }
-            
-            if (count > maxNum || (count == maxNum && strcmp(brand_names[maxIndex], brand_names[i]) < 0)) {
-                maxNum = count;
-                maxIndex = i;
-            }
-        }
-        
+  int best = -1;
+  int best_count = 0;
+  for (int i = 0; i < MAT_SIZE; i++)
+  {
+    if (brand_names[i][0] == '\0' || in_brand_list(user->brands, brand_names[i]))
+      continue;
+
+    int count = 0;
+    for (BrandNode *cur = user->brands; cur != NULL; cur = cur->next)
+      count += brand_adjacency_matrix[i][get_brand_index(cur->brand_name)];
+
+    bool wins_tie = best != -1 && count == best_count && strcmp(brand_names[i], brand_names[best]) > 0;
+    if (best == -1 || count > best_count || wins_tie)
+    {
+      best = i;
+      best_count = count;
     }
-    return maxIndex;
+  }
+  return best;
 }
 
+/**
+ * Follows up to n suggested brands. Returns how many were followed.
+ */
 int follow_suggested_brands(User *user, int n)
 {
-    if (user == NULL || strcmp(user->name, "") == 0 || in_friend_list(allUsers, user) == false || n <= 0) return 0;
-    
-    int count = 0, suggested = -1;
-    
-    for (int i = 0; i < n; i++) {
-        suggested = get_suggested_brand(user);
-        if (suggested != -1) {
-            user->brands = insert_into_brand_list (user->brands, brand_names[suggested]);
-            count++;
-        }
-    }
-    return count;
+  if (!is_registered(user))
+    return 0;
+
+  int followed = 0;
+  while (followed < n)
+  {
+    int suggested = get_suggested_brand(user);
+    if (suggested == -1)
+      break;
+    follow_brand(user, brand_names[suggested]);
+    followed++;
+  }
+  return followed;
 }
